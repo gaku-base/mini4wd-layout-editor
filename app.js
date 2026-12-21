@@ -600,6 +600,7 @@
     });
 
     const canvas = els.courseCanvas;
+    bindPlacementGestures(canvas);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
@@ -3424,6 +3425,12 @@
     return Number(state.placementHeightMode) || 0;
   }
 
+  function shouldWarnMissingStart() {
+    if (state.start) return false;
+    if (state.wizard.active && state.wizard.isNew) return false;
+    return !(state.wizard.step === INITIAL_LAYOUT_FLOW.STEPS.START && state.mode === 'start');
+  }
+
   function recalculateLayoutWarnings() {
     const parts = allLayoutParts();
     const connectors = getAllEndpoints().map(endpoint => ({ ...endpoint, partId: endpoint.sourceId, directionDeg: endpoint.heading }));
@@ -3434,10 +3441,7 @@
     const cutoutInterference = courseCutoutWarnings(parts);
     const overflow = outOfBoundsItems().map(item => ({ type: 'field-overflow', partIds: [item.id] }));
     const negative = parts.filter(part => Number(part.zMm) < 0).map(part => ({ type: 'negative-height', partIds: [part.id] }));
-    const waitingForInitialStart = !state.start
-      && state.wizard.step === INITIAL_LAYOUT_FLOW.STEPS.START
-      && state.mode === 'start';
-    const missingStart = state.start || waitingForInitialStart ? [] : [{ type: 'missing-start' }];
+    const missingStart = shouldWarnMissingStart() ? [{ type: 'missing-start' }] : [];
     state.layoutWarnings = [...missingStart, ...duplicate, ...edgeWarnings, ...interference, ...obstacleInterference, ...cutoutInterference, ...overflow, ...negative];
     return state.layoutWarnings;
   }
@@ -4162,6 +4166,59 @@
     return true;
   }
 
+  function bindPlacementGestures(canvas) {
+    const touches = new Map();
+    let navigating = false;
+    let anchor = null;
+
+    function handle(event) {
+      if (event.pointerType !== 'touch') return;
+      const id = event.pointerId;
+      if (event.type === 'pointerdown') {
+        if (!touches.size && (state.layoutMove.active || !['start', 'place'].includes(state.mode))) return;
+        touches.set(id, canvasScreenPoint(event));
+        if (touches.size === 1) return;
+        if (!navigating) {
+          // Discard the first finger's pending placement, keeping both captures.
+          navigating = true;
+          state.pointer.down = false;
+          state.pointer.pendingPlacement = false;
+          state.pointer.pendingPlacementProposal = null;
+        }
+        canvas.setPointerCapture(id);
+      } else {
+        if (!touches.has(id)) return;
+        if (event.type === 'pointermove') touches.set(id, canvasScreenPoint(event));
+        else touches.delete(id);
+      }
+      if (!navigating) return;
+      event.stopImmediatePropagation();
+      // Never turn the last finger's release into a tap.
+      if (touches.size !== 2) {
+        anchor = null;
+        if (!touches.size) {
+          navigating = false;
+          updateUI();
+          render();
+        }
+        return;
+      }
+      const [a, b] = touches.values();
+      const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+      const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      if (!anchor) anchor = { world: screenToWorld(x, y), scale: state.view.scale, distance };
+      const scale = clamp(anchor.scale * distance / anchor.distance, .08, 8);
+      state.view.scale = scale;
+      state.view.offsetX = x - anchor.world.x * scale;
+      state.view.offsetY = y - anchor.world.y * scale;
+      els.statusZoom.textContent = `${Math.round(scale * 100)}%`;
+      render();
+    }
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+      canvas.addEventListener(type, handle, true);
+    }
+  }
+
   function onPointerDown(e) {
     if (e.button !== 0 && !state.layoutMove.active) return;
     els.courseCanvas.setPointerCapture(e.pointerId);
@@ -4669,10 +4726,7 @@
   }
 
   function drawMissingStartWarning(c) {
-    const waitingForInitialStart = !state.start
-      && state.wizard.step === INITIAL_LAYOUT_FLOW.STEPS.START
-      && state.mode === 'start';
-    if (state.start || waitingForInitialStart) return;
+    if (!shouldWarnMissingStart()) return;
     const frame = FIELD_BOUNDARY.fieldBounds(state.field);
     const unit = Math.max(state.view.scale, .15);
     c.save();
@@ -6778,7 +6832,7 @@
     els.partsSummary.innerHTML = rows.join('');
   }
 
-  function formatCm(cm) { return cm >= 100 ? `${(cm / 100).toFixed(2)}m` : `${cm}cm`; }
+  function formatCm(cm) { return cm >= 100 ? `${(cm / 100).toFixed(2)}m` : `${Number(cm.toFixed(1))}cm`; }
 
   function toast(message) {
     clearTimeout(toastTimer);

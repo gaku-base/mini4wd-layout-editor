@@ -116,11 +116,7 @@ async function main() {
     await waitVisible(page, '#courseCanvas');
     logStep('application boots in Chromium');
 
-    await openSavedSpaceLibrary(page);
-    await waitVisible(page, '#createNewSpaceBtn');
-    logStep('new layout opens the saved-space library');
-
-    await page.locator('#createNewSpaceBtn').click();
+    assert.equal(await page.locator('#savedSpaceLibraryPanel').isVisible(), false);
     await waitVisible(page, '#layoutSpacePanel');
 
     assert.equal(await page.locator('#fieldWidthInput').inputValue(), '5.0');
@@ -138,6 +134,12 @@ async function main() {
     const canvas = page.locator('#courseCanvas');
     const box = await canvas.boundingBox();
     assert.ok(box && box.width > 100 && box.height > 100, 'course canvas has a usable size');
+    const bar = await page.locator('#subEditModeBar').boundingBox();
+    assert.ok(bar.y + bar.height <= box.y, 'setup controls must not cover the grid');
+    assert.equal(await page.locator('#statusWarnings').textContent(), '0');
+    const clipped = await page.locator('.mode-button span, #partsList strong').evaluateAll(labels =>
+      labels.filter(label => label.scrollWidth > label.clientWidth).map(label => label.textContent));
+    assert.deepEqual(clipped, []);
     const centerX = box.x + box.width / 2;
     const centerY = box.y + box.height / 2;
 

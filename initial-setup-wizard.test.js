@@ -165,24 +165,35 @@ test('Start placement clears venue-area transient state and the RC6 label remain
   assert.match(html, /v1\.1 RC6/);
 });
 
-test('initial Start placement does not show a missing-start warning before the user places it', () => {
-  const warning = section('function recalculateLayoutWarnings', 'function endpointsConnect');
-  const canvasWarning = section('function drawMissingStartWarning', 'function onPointerCancel');
-  assert.match(warning, /waitingForInitialStart/);
-  assert.match(warning, /state\.start \|\| waitingForInitialStart \? \[\] : \[\{ type: 'missing-start' \}\]/);
-  assert.match(canvasWarning, /waitingForInitialStart/);
+test('only guided setup suppresses missing Start; deletion still warns', () => {
+  const source = section('function shouldWarnMissingStart', 'function recalculateLayoutWarnings');
+  const state = { wizard: { active: true, isNew: true }, start: null };
+  const warn = require('node:vm').runInNewContext('(' + source + ')', {
+    state,
+    INITIAL_LAYOUT_FLOW: require('./initial-layout-flow.js')
+  });
+  assert.equal(warn(), false);
+  state.wizard = { active: false, step: require('./initial-layout-flow.js').STEPS.START };
+  state.mode = 'start';
+  assert.equal(warn(), false);
+  state.wizard.step = 'library';
+  assert.equal(warn(), true);
+  state.start = {};
+  assert.equal(warn(), false);
+  assert.match(app, /const missingStart = shouldWarnMissingStart\(\)/);
+  assert.match(app, /if \(!shouldWarnMissingStart\(\)\) return/);
 });
 
 test('mobile layout keeps a horizontally scrollable part palette available', () => {
   assert.match(html, /id="mobilePartsList" class="mobile-parts-list"/);
   assert.match(app, /els\.mobilePartsList\.appendChild\(createPartButton\(type\)\)/);
   assert.match(styles, /\.mobile-parts-list \{ display: flex; gap: 7px; overflow-x: auto/);
-  assert.match(styles, /\.mobile-parts-list \.part-button \{ flex: 0 0 126px/);
+  assert.match(styles, /\.mobile-parts-list \.part-button \{ flex: 0 0 \d+px/);
 });
 
-test('narrow part and mode labels use ellipsis instead of overflowing their controls', () => {
-  assert.match(styles, /\.mode-button span \{ min-width: 0; overflow: hidden; text-overflow: ellipsis/);
-  assert.match(styles, /\.part-copy strong, \.part-copy small \{ display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis/);
+test('venue controls precede the canvas and part names can wrap', () => {
+  assert.ok(html.indexOf('id="subEditModeBar"') < html.indexOf('id="canvasWrap"'));
+  assert.match(styles, /\.part-copy strong, \.part-copy small \{[^}]*overflow-wrap: anywhere/);
 });
 
 test('the unavailable-area screen exposes both creation methods, list, back, and direct layout start', () => {

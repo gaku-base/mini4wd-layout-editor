@@ -67,10 +67,7 @@ async function main() {
 
     // Build a clean layout only through the user-facing flow. The production
     // debug bridge is intentionally temporary, so this regression must not rely on it.
-    const library = page.locator('#savedSpaceLibraryPanel');
-    if (!(await library.isVisible())) await page.locator('#newBtn').click();
-    await library.waitFor({ state: 'visible', timeout: TIMEOUT });
-    await page.locator('#createNewSpaceBtn').click();
+    assert.equal(await page.locator('#savedSpaceLibraryPanel').isVisible(), false);
     await page.locator('#layoutSpacePanel').waitFor({ state: 'visible', timeout: TIMEOUT });
     await page.locator('#setupForm').evaluate(form => form.requestSubmit());
     await page.locator('#subEditModeBar').waitFor({ state: 'visible', timeout: TIMEOUT });

@@ -22,11 +22,6 @@ async function waitStatusCount(page, expected) {
   }, expected, { timeout: TIMEOUT });
 }
 
-async function openSavedSpaceLibrary(page) {
-  const library = page.locator('#savedSpaceLibraryPanel');
-  if (!(await library.isVisible())) await page.locator('#newBtn').click();
-  await library.waitFor({ state: 'visible', timeout: TIMEOUT });
-}
 
 function edgeTouchesStart(edge) {
   return edge?.partAId === 'start' || edge?.partBId === 'start';
@@ -81,8 +76,7 @@ async function main() {
     await page.waitForFunction(() => typeof window.__mini4wdCourseDebug?.getRuntimeState === 'function', { timeout: TIMEOUT });
     await page.waitForFunction(() => document.querySelector('#startReplacementSnapGuide'), { timeout: TIMEOUT });
 
-    await openSavedSpaceLibrary(page);
-    await page.locator('#createNewSpaceBtn').click();
+    assert.equal(await page.locator('#savedSpaceLibraryPanel').isVisible(), false);
     await waitVisible(page, '#layoutSpacePanel');
     await page.locator('#setupForm').evaluate(form => form.requestSubmit());
     await waitVisible(page, '#spaceSaveControls');

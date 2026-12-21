@@ -69,10 +69,7 @@ async function main() {
     await waitVisible(page, '#courseCanvas');
     await page.waitForFunction(() => typeof window.__mini4wdCourseDebug?.getRuntimeState === 'function', { timeout: TIMEOUT });
 
-    const library = page.locator('#savedSpaceLibraryPanel');
-    if (!(await library.isVisible())) await page.locator('#newBtn').click();
-    await library.waitFor({ state: 'visible', timeout: TIMEOUT });
-    await page.locator('#createNewSpaceBtn').click();
+    assert.equal(await page.locator('#savedSpaceLibraryPanel').isVisible(), false);
     await waitVisible(page, '#layoutSpacePanel');
     await page.locator('#setupForm').evaluate(form => form.requestSubmit());
     await waitVisible(page, '#spaceSaveControls');

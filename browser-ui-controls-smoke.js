@@ -2,12 +2,48 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { chromium } = require('playwright-core');
+const { chromium, devices } = require('playwright-core');
 
 const BASE_URL = process.env.BROWSER_SMOKE_BASE_URL || 'http://127.0.0.1:4173/index.html';
 const CHROME_BIN = process.env.CHROME_BIN;
 const ARTIFACT_DIR = process.env.BROWSER_SMOKE_ARTIFACT_DIR || 'artifacts/browser-smoke';
 const TIMEOUT = 12000;
+
+async function checkTablet(browser) {
+  const page = await browser.newPage(devices['iPad Mini']);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, '__mini4wdCourseDebug', { configurable: false, writable: true });
+    window.__COURSE_ENABLE_DEBUG__ = true;
+  });
+  page.setDefaultTimeout(TIMEOUT);
+  await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+  await page.locator('#fieldWidthInput').fill('8');
+  await page.tap('#wizardNextLayoutBtn');
+  await page.tap('#skipSpaceSaveBtn');
+  await page.locator('#initialSetupStepBar').waitFor();
+  const box = await page.locator('#courseCanvas').boundingBox();
+  const x = Math.round(box.x + box.width / 2), y = Math.round(box.y + box.height / 2);
+  await page.touchscreen.tap(x, y);
+  assert.equal(await page.textContent('#statusCount'), '1');
+  const session = await page.context().newCDPSession(page);
+  const zoom = async () => parseFloat(await page.textContent('#statusZoom'));
+  const before = await zoom();
+  await session.send('Input.synthesizePinchGesture', { x, y, scaleFactor: 1.4, gestureSourceType: 'touch' });
+  assert.ok(await zoom() > before);
+  const pan = (type, dx) => session.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [x - 60, x + 60].map((px, id) => ({ x: px + dx, y, id }))
+  });
+  const offset = () => page.evaluate(() => window.__mini4wdCourseDebug.getRuntimeState().view.offsetX);
+  const left = await offset();
+  await pan('touchStart', 0);
+  await pan('touchMove', 40);
+  await pan('touchEnd');
+  assert.ok(Math.abs(await offset() - left - 40) < 1);
+  assert.equal(await page.textContent('#statusCount'), '1');
+  await page.touchscreen.tap(x + 40 + 54 * await zoom() / 100, y);
+  assert.equal(await page.textContent('#statusCount'), '2');
+  await page.close();
+}
 
 async function main() {
   if (!CHROME_BIN) throw new Error('CHROME_BIN is required for browser smoke tests');
@@ -129,6 +165,7 @@ async function main() {
     assert.ok(phone.canvasWidth >= 300 && phone.canvasWidth <= 390, `phone canvas width is usable: ${phone.canvasWidth}`);
     console.log('✓ general editor remains usable without page overflow at 390×844');
 
+    await checkTablet(browser);
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(consoleErrors, []);
     console.log('Browser UI controls cleanup smoke test passed.');

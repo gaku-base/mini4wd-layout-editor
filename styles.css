@@ -55,6 +55,12 @@ button:focus-visible, canvas:focus-visible, input:focus-visible, select:focus-vi
 .brand p { margin: 3px 0 0; color: var(--muted); font-size: 11px; letter-spacing: .08em; }
 .version { color: var(--primary); }
 .top-actions { display: flex; align-items: center; gap: 8px; }
+@media (min-width: 721px) and (max-width: 1000px) {
+  .brand p { display: none; }
+  .brand h1 { font-size: 14px; letter-spacing: .06em; }
+  .topbar { padding: 0 12px; gap: 8px; }
+  .top-actions .button { padding: 10px 8px; white-space: nowrap; }
+}
 .button {
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -113,7 +119,15 @@ button:focus-visible, canvas:focus-visible, input:focus-visible, select:focus-vi
   font-size: 11px;
   font-weight: 800;
 }
-.mode-button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.left-sidebar { padding: 8px; }
+.left-sidebar > .panel { padding: 8px; }
+.mode-button { flex-direction: column-reverse; justify-content: center; gap: 3px; padding: 5px 2px; }
+.mode-button span { white-space: nowrap; }
+.mode-button kbd { padding: 0 4px; }
+@media (pointer: coarse) {
+  .mode-button kbd, .left-sidebar .hint { display: none; }
+  .mode-button { min-height: 44px; font-size: 12px; }
+}
 .mode-button:hover, .mode-button.active { border-color: var(--accent); background: #1b2a36; }
 .mode-button.danger.active { border-color: var(--danger); }
 kbd {
@@ -154,7 +168,11 @@ kbd {
   font-weight: 900;
 }
 .part-copy { min-width: 0; }
-.part-copy strong, .part-copy small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-copy strong, .part-copy small { display: block; overflow-wrap: anywhere; }
+.parts-list .part-button { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 5px; padding: 5px; }
+.parts-list .part-preview { width: 40px; height: auto; }
+.parts-list .part-copy strong { line-height: 1.4; text-wrap: balance; }
+.parts-list .part-copy small { line-height: 1.4; }
 .part-copy strong { font-size: 11px; }
 .part-copy small { color: var(--muted); font-size: 9px; margin-top: 2px; }
 .shortcut-list, .keyboard-help { display: grid; gap: 7px; }
@@ -366,7 +384,20 @@ kbd {
 .obstacle-panel { border-color: rgba(226, 118, 89, .55); }
 .check-label { align-items: center; display: flex !important; gap: 7px; }
 .check-label input { width: auto !important; }
-.sub-edit-mode-bar { align-items: center; background: rgba(17, 24, 33, .96); border: 1px solid #f4b62b; border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.34); display: grid; gap: 8px 12px; grid-template-columns: minmax(180px, auto) 1fr; left: 14px; padding: 9px 10px; position: absolute; right: 14px; top: 14px; z-index: 5; }
+.sub-edit-mode-bar {
+  display: grid;
+  flex: none;
+  align-items: center;
+  gap: 8px 12px;
+  grid-template-columns: minmax(180px, auto) 1fr;
+  background: var(--panel);
+  border-bottom: 1px solid var(--primary);
+  padding: 10px 14px;
+  max-height: 42%;
+  overflow: auto;
+}
+.sub-edit-mode-bar[hidden] { display: none; }
+.canvas-area:has(.sub-edit-mode-bar:not([hidden])) .mobile-parts-bar { display: none; }
 .initial-setup-step-bar { align-items: center; background: rgba(17, 24, 33, .96); border: 1px solid #f4b62b; border-radius: 10px; box-shadow: 0 10px 28px rgba(0,0,0,.34); color: #fff3c4; display: flex; gap: 12px; left: 50%; max-width: calc(100% - 28px); padding: 10px 16px; pointer-events: none; position: absolute; top: 14px; transform: translateX(-50%); z-index: 5; }
 .initial-setup-step-bar[hidden] { display: none; }
 .initial-setup-step-bar span { color: var(--muted); font-size: 11px; white-space: nowrap; }
@@ -444,7 +475,7 @@ kbd {
   .left-sidebar { display: none; }
   .canvas-toolbar { overflow-x: auto; }
   .mobile-parts-bar { background: #0e141c; border-bottom: 1px solid var(--line); display: block; }
-  .mobile-parts-list .part-button { flex: 0 0 126px; grid-template-columns: 42px minmax(0, 1fr); grid-template-rows: auto auto; min-height: 54px; padding: 6px; }
+  .mobile-parts-list .part-button { flex: 0 0 148px; grid-template-columns: 42px minmax(0, 1fr); grid-template-rows: auto auto; gap: 3px; min-height: 54px; padding: 6px; }
   .mobile-parts-list .part-preview { grid-row: 1 / span 2; height: 34px; width: 42px; }
   .mobile-parts-list .part-copy strong { font-size: 10px; }
   .mobile-parts-list .part-copy small { display: none; }

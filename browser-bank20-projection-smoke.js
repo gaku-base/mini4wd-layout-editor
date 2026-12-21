@@ -35,7 +35,7 @@ async function main() {
       if (setupDialog?.open) setupDialog.close();
     });
 
-    const bankButton = page.locator('button.part-button[data-part="bank20"]');
+    const bankButton = page.locator('button.part-button[data-part="bank20"]:visible');
     await bankButton.waitFor({ state: 'visible', timeout: TIMEOUT });
 
     await page.waitForFunction(() => {
