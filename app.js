@@ -289,7 +289,7 @@
   function cacheElements() {
     const ids = [
       'courseCanvas','canvasWrap','canvasLabelEditor','setupDialog','setupForm','fieldWidthInput','fieldHeightInput','gridInput',
-      'newBtn','saveBtn','loadInput','exportBtn','cancelSetupBtn','instruction','toast','partsList','partsSummary',
+      'newBtn','saveBtn','loadInput','exportBtn','cancelSetupBtn','instruction','toast','partsList','mobilePartsList','partsSummary',
       'savedSpaceLibraryPanel','savedSpaceCards','savedSpaceEmpty','createNewSpaceBtn','cancelSavedSpaceLibraryBtn',
       'layoutSpacePanel','layoutSpacePreviewSvg','layoutSpacePreviewRect','layoutSpacePreviewTitle','layoutSpacePreviewWidth','layoutSpacePreviewHeight','fieldWidthError','fieldHeightError','venueAreaCreatePanel','cancelVenueAreaCreateBtn',
       'newObstacleWidthInput','newObstacleDepthInput','newObstacleError','startObstaclePlacementBtn','obstacleList',
@@ -343,7 +343,8 @@
 
   function buildPartsList() {
     els.partsList.innerHTML = '';
-    PART_MENU_ORDER.forEach(type => {
+    if (els.mobilePartsList) els.mobilePartsList.innerHTML = '';
+    const createPartButton = (type) => {
       const p = PARTS[type];
       const button = document.createElement('button');
       button.className = `part-button${type === 'start' ? ' start-part-button' : ''}`;
@@ -354,7 +355,11 @@
         <span class="part-copy"><strong>${p.name}</strong><small>${formatCm(p.w)} × ${formatCm(p.h)}</small></span>
         <kbd>${p.key}</kbd>`;
       button.addEventListener('click', () => selectPartType(type));
-      els.partsList.appendChild(button);
+      return button;
+    };
+    PART_MENU_ORDER.forEach(type => {
+      els.partsList.appendChild(createPartButton(type));
+      if (els.mobilePartsList) els.mobilePartsList.appendChild(createPartButton(type));
     });
     renderPartPreviews();
   }
@@ -715,7 +720,13 @@
     };
     prepareObstacleCreateForm();
     els.setupDialog.dataset.reset = reset ? 'true' : 'false';
-    if (reset) showSavedSpaceLibrary();
+    if (reset) {
+      const savedSpaceCount = savedSpaceStore?.list().length || 0;
+      // A first-time user should begin with the actionable room-size step.
+      // Keep the library for returning users so saved spaces remain reusable.
+      if (savedSpaceCount === 0) beginNewSpaceWizard();
+      else showSavedSpaceLibrary();
+    }
     else showLayoutSpaceStep({ focus: true });
   }
 
@@ -3660,7 +3671,10 @@
     const cutoutInterference = courseCutoutWarnings(parts);
     const overflow = outOfBoundsItems().map(item => ({ type: 'field-overflow', partIds: [item.id] }));
     const negative = parts.filter(part => Number(part.zMm) < 0).map(part => ({ type: 'negative-height', partIds: [part.id] }));
-    const missingStart = state.start ? [] : [{ type: 'missing-start' }];
+    const waitingForInitialStart = !state.start
+      && state.wizard.step === INITIAL_LAYOUT_FLOW.STEPS.START
+      && state.mode === 'start';
+    const missingStart = state.start || waitingForInitialStart ? [] : [{ type: 'missing-start' }];
     state.layoutWarnings = [...missingStart, ...duplicate, ...edgeWarnings, ...interference, ...obstacleInterference, ...cutoutInterference, ...overflow, ...negative];
     return state.layoutWarnings;
   }
@@ -4901,7 +4915,10 @@
   }
 
   function drawMissingStartWarning(c) {
-    if (state.start) return;
+    const waitingForInitialStart = !state.start
+      && state.wizard.step === INITIAL_LAYOUT_FLOW.STEPS.START
+      && state.mode === 'start';
+    if (state.start || waitingForInitialStart) return;
     const frame = FIELD_BOUNDARY.fieldBounds(state.field);
     const unit = Math.max(state.view.scale, .15);
     c.save();

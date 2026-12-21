@@ -8,9 +8,10 @@ const FIELD_BOUNDARY = require('./field-boundary.js');
 
 const app = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const styles = fs.readFileSync(path.join(__dirname, 'styles.css'), 'utf8');
 const section = (start, end) => app.slice(app.indexOf(start), app.indexOf(end));
 
-test('new-layout entry starts with the saved-space library and the new-space step contains dimensions and grid', () => {
+test('new-layout keeps the saved-space library while exposing the actionable new-space step', () => {
   assert.match(html, /id="savedSpaceLibraryPanel"/);
   assert.match(html, /保存済みスペースから開始/);
   assert.match(html, /id="createNewSpaceBtn"[^>]*>＋ 新しいスペースを作る</);
@@ -130,7 +131,7 @@ test('new setup draft stays independent and cancellation restores the baseline',
   const fresh = section('function prepareNewInitialSetupDraft', 'function endInitialSetupSubEditor');
   const cancel = section('function cancelInitialSetup', 'function applySetup');
   assert.match(open, /baseline: JSON\.stringify\(serializeState\(\)\)/);
-  assert.match(open, /if \(reset\) showSavedSpaceLibrary\(\)/);
+  assert.match(open, /if \(reset\) \{[\s\S]*savedSpaceCount[\s\S]*if \(savedSpaceCount === 0\) beginNewSpaceWizard\(\);[\s\S]*else showSavedSpaceLibrary\(\);/);
   const beginNew = section('function beginNewSpaceWizard', 'function updateLayoutSpacePreview');
   assert.match(beginNew, /prepareNewInitialSetupDraft\(\)/);
   assert.match(fresh, /state\.roomCutouts = \[\]/);
@@ -163,6 +164,26 @@ test('Start placement clears venue-area transient state and the RC7.11 label rem
   assert.match(start, /state\.mode = 'start'/);
   assert.match(start, /toast\('スタートレーンを配置してください'\)/);
   assert.match(html, /v1\.1 RC7\.11/);
+});
+
+test('initial Start placement does not show a missing-start warning before the user places it', () => {
+  const warning = section('function recalculateLayoutWarnings', 'function endpointsConnect');
+  const canvasWarning = section('function drawMissingStartWarning', 'function onPointerCancel');
+  assert.match(warning, /waitingForInitialStart/);
+  assert.match(warning, /state\.start \|\| waitingForInitialStart \? \[\] : \[\{ type: 'missing-start' \}\]/);
+  assert.match(canvasWarning, /waitingForInitialStart/);
+});
+
+test('mobile layout keeps a horizontally scrollable part palette available', () => {
+  assert.match(html, /id="mobilePartsList" class="mobile-parts-list"/);
+  assert.match(app, /els\.mobilePartsList\.appendChild\(createPartButton\(type\)\)/);
+  assert.match(styles, /\.mobile-parts-list \{ display: flex; gap: 7px; overflow-x: auto/);
+  assert.match(styles, /\.mobile-parts-list \.part-button \{ flex: 0 0 126px/);
+});
+
+test('narrow part and mode labels use ellipsis instead of overflowing their controls', () => {
+  assert.match(styles, /\.mode-button span \{ min-width: 0; overflow: hidden; text-overflow: ellipsis/);
+  assert.match(styles, /\.part-copy strong, \.part-copy small \{ display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis/);
 });
 
 test('the unavailable-area screen exposes both creation methods, list, back, and direct layout start', () => {
