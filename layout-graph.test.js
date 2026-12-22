@@ -5,6 +5,28 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const G = require('./layout-graph.js');
 
+test('bridge search prefers the shortest route, preserves elevation and never edits inputs', () => {
+  const from = Object.freeze(G.allWorldConnectors([{id:'start',type:'straight',zMm:115}], catalog)[1]);
+  const target = Object.freeze({...from, partId:'other', directionDeg:180, x:from.x + 3 * 54});
+  const connectors = Object.freeze([target, from]);
+  const plan = G.suggestBridge(from, connectors, Object.freeze([]), catalog);
+  assert.equal(plan.parts.length, 3);
+  assert.equal(plan.links.length, 4);
+  assert.deepEqual(plan.parts.map(p => p.zMm), [115,115,115]);
+  assert.deepEqual(G.suggestBridge(from, [from,target], [], catalog), plan);
+  assert.equal(G.suggestBridge(from, connectors, [], catalog, () => false), null);
+});
+
+test('bridge search rejects occupied, ambiguous, incompatible and out-of-range ends', () => {
+  const from = G.allWorldConnectors([{id:'start',type:'straight'}], catalog)[1];
+  const target = {...from, partId:'other', directionDeg:180, x:from.x + 54};
+  const search = (changes, edges = []) => G.suggestBridge(from, [from,{...target,...changes}], edges, catalog);
+  for (const changes of [{zMm:null},{zMm:115},{bankAngleDeg:20},{pitchDeg:5},{laneCount:2},
+    {directionDeg:90},{x:from.x},{x:from.x+6*54}]) assert.equal(search(changes), null);
+  assert.equal(search({}, [{partAId:'other',connectorAId:target.connectorId,partBId:'used',connectorBId:'a'}]), null);
+  assert.equal(G.suggestBridge(from, [from,target,{...target,partId:'duplicate'}], [], catalog), null);
+});
+
 test('closing a single chain proposes only the two unused ends, without committing', () => {
   const ends = G.allWorldConnectors([{id:'start',type:'straight'}, {id:'tail',type:'straight'}], {straight:flat()});
   const link = {partAId:'start',connectorAId:'b',partBId:'tail',connectorBId:'a'};

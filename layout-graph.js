@@ -232,6 +232,49 @@
       connectorBId: b.connectorId, createdOrder: edges.length + 1 };
   }
 
+  // Breadth first: prefer fewer pieces. Only flat routes in the current catalog.
+  function suggestBridge(anchor, connectors, edges, catalog, accepts = () => true) {
+    const usage = connectorUsage(edges);
+    const free = connectors.filter(c => !usage.has(endpointKey(c.partId, c.connectorId))
+      && [c.x, c.y, c.zMm, c.directionDeg].every(Number.isFinite)
+      && c.pitchDeg === 0 && c.bankAngleDeg === 0 && c.zMm >= 0);
+    const from = free.find(c => c.partId === anchor?.partId && c.connectorId === anchor.connectorId);
+    if (!from) return null;
+    const targets = free.filter(c => c.partId !== from.partId && Math.abs(c.zMm - from.zMm) <= Z_EPSILON_MM
+      && c.shape === from.shape && c.laneCount === from.laneCount).sort(compareEndpoint);
+    const matches = (end, target) => Math.hypot(end.x - target.x, end.y - target.y) <= XY_EPSILON_CM
+      && connectorCompatible(end, target);
+    if (!targets.length || targets.some(t => matches(from, t))) return null;
+    const steps = ['straight', 'corner-45-left', 'corner-45-right'].filter(type => catalog[type])
+      .map(type => ({ type, ends: connectorsForDefinition(catalog[type]) }));
+    const ids = new Set(connectors.map(c => c.partId));
+    const link = (a, b) => ({ partAId: a.partId, connectorAId: a.connectorId, partBId: b.partId, connectorBId: b.connectorId });
+    let layer = [{ end: from, parts: [], links: [] }];
+    for (let depth = 1; depth <= 5; depth++) {
+      let id = 'preview-' + depth;
+      while (ids.has(id)) id += '-';
+      const next = [];
+      for (const path of layer) {
+        for (const {type, ends: [entry, exit]} of steps) {
+          const part = solveSnapPose({ id, type, routeIndex: 0, entryConnectorId: entry.id, colorKey: 'default' }, entry, path.end);
+          const input = worldConnector(part, entry);
+          if (!connectorCompatible(input, path.end)) continue;
+          const end = worldConnector(part, exit, 1);
+          const parts = [...path.parts, part];
+          const links = [...path.links, link(path.end, input)];
+          const hits = targets.filter(t => matches(end, t));
+          if (hits.length === 1) {
+            const plan = { parts, links: [...links, link(end, hits[0])] };
+            if (accepts(plan)) return plan;
+          }
+          if (!hits.length) next.push({ end, parts, links });
+        }
+      }
+      layer = next;
+    }
+    return null;
+  }
+
   function connectorsInheritBank(definition) {
     const connectors = connectorsForDefinition(definition);
     return connectors.length > 0 && new Set(connectors.map(connector => connector.bankAngleDeg)).size === 1;
@@ -620,7 +663,7 @@
     LEVEL_HEIGHT_MM, COURSE_BODY_HEIGHT_MM, DEFAULT_CONNECTION_WIDTH_MM, SNAP_RADIUS_PX, XY_EPSILON_CM, ANGLE_EPSILON_DEG, Z_EPSILON_MM, OCCUPANCY_EPSILON_CM, OCCUPANCY_AREA_EPSILON_CM2,
     normalizeAngle, angleDistance, rotate, normalizeConnector, connectorsForDefinition, normalizePart,
     worldConnector, allWorldConnectors, endpointKey, normalizeEdge, edgeKey, dedupeEdges, addEdge,
-    removeEdgesForParts, connectorUsage, duplicateConnectorWarnings, connectedComponent, closingEdge,
+    removeEdgesForParts, connectorUsage, duplicateConnectorWarnings, connectedComponent, closingEdge, suggestBridge,
     connectorCompatible, connectorsInheritBank, bankAdjustmentForDefinition, mirroredConnector, solveSnapPose, snapCandidates, snapTargetKey, nearestCandidateForEachTarget, choosePlacement, verticalEnvelope,
     boundsOverlap, verticalOverlap, polygonArea, polygonBounds, occupancyPolygon, polygonIntersectionArea, interferenceWarnings, validateEdges, seamOwner, seamsByOwner
   });

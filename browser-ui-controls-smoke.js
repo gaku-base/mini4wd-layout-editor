@@ -58,6 +58,33 @@ async function checkLoop(browser, device, turn) {
   await hit('#wizardNextLayoutBtn');
   await hit('#skipSpaceSaveBtn');
   await hit('#courseCanvas');
+  if (device.hasTouch) {
+    for (let i = 0; i < 4; i++) await hit('[data-extend=' + turn + ']');
+    assert.match(await page.textContent('#acceptBridgeBtn'), /5枚/);
+    assert.equal((await runtime()).connections.length, 4);
+    await hit('[data-extend=straight]');
+    assert.match(await page.textContent('#acceptBridgeBtn'), /4枚/);
+    const before = await page.evaluate(() => window.__mini4wdCourseDebug.getState());
+    assert.equal(before.parts.length, 5, 'preview must not enter the saved course');
+    await page.evaluate(({before, turn}) => {
+      // Block the opposite semicircle of this test oval.
+      before.obstacles = [{ id:'blocked', name:'柱', widthCm:40, depthCm:40, rotation:0,
+        x:before.start.x - 81, y:before.start.y + (turn === 'left' ? -54 : 54), visible:true, locked:false }];
+      window.__mini4wdCourseDebug.loadState(before);
+    }, {before, turn});
+    assert.equal(await page.isVisible('#acceptBridgeBtn'), false);
+    await page.evaluate(data => window.__mini4wdCourseDebug.loadState(data), before);
+    await hit('#acceptBridgeBtn');
+    assert.equal((await runtime()).connections.length, 10);
+    assert.equal((await runtime()).layoutWarnings.length, 0);
+    await hit('#undoBtn');
+    assert.equal((await runtime()).connections.length, 5);
+    assert.ok(await page.isVisible('#acceptBridgeBtn'));
+    await hit('#redoBtn');
+    assert.equal((await runtime()).connections.length, 10);
+    for (let i = 0; i < 6; i++) await hit('#undoBtn');
+    assert.equal((await runtime()).connections.length, 0);
+  }
   for (const part of [turn,turn,turn,turn,'straight',turn,turn,turn,turn]) {
     assert.equal(await page.isVisible('#closeChainBtn'), false);
     await hit('[data-extend=' + part + ']');
@@ -83,12 +110,8 @@ async function checkLoop(browser, device, turn) {
   if (device.hasTouch) {
     const session = await page.context().newCDPSession(page);
     await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    // Model a drag and hold: Chromium can suppress the next click after a fling.
-    for (let step = 1; step <= 6; step++) {
-      await page.waitForTimeout(40);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 10 * step, y }] });
-    }
-    await page.waitForTimeout(180);
+    // Fast flick: no pause before release or the following Undo tap.
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 60, y }] });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } else {
     await page.mouse.move(x,y);
@@ -100,7 +123,10 @@ async function checkLoop(browser, device, turn) {
   assert.ok(moved.x > start.x);
   assert.equal((await runtime()).connections.length, 10);
   assert.equal((await runtime()).layoutWarnings.length, 0);
+  const history = (await runtime()).historyLength;
   await hit('#undoBtn');
+  if (device.hasTouch) await page.waitForTimeout(400); // include delayed compatibility clicks
+  assert.equal((await runtime()).historyLength, history - 1);
   assert.equal((await runtime()).connections.length, 10);
   assert.equal(await page.evaluate(() => window.__mini4wdCourseDebug.getState().start.x), start.x);
   await page.close();

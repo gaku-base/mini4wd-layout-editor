@@ -153,6 +153,9 @@
   };
 
   let ctx;
+  let bridgePreview = null;
+  let bridgeKey = null;
+  let cachedBridge = null;
   let dpr = 1;
   let renderScheduler;
   let wheelRotation;
@@ -296,7 +299,7 @@
 
   function cacheElements() {
     const ids = [
-      'chainTools','chainInfo','selectChainBtn','closeChainBtn',
+      'chainTools','chainInfo','selectChainBtn','closeChainBtn','acceptBridgeBtn',
       'courseCanvas','canvasWrap','canvasLabelEditor','setupDialog','setupForm','fieldWidthInput','fieldHeightInput','gridInput',
       'newBtn','saveBtn','loadInput','exportBtn','cancelSetupBtn','instruction','toast','partsList','mobilePartsList','partsSummary',
       'savedSpaceLibraryPanel','savedSpaceCards','savedSpaceEmpty','createNewSpaceBtn','cancelSavedSpaceLibraryBtn',
@@ -480,7 +483,44 @@
     if (el) el.addEventListener(eventName, handler, options);
   }
 
+  // Chrome may consume the first compatibility click after a touch fling.
+  // Handle only a stationary, single-finger tap after a canvas drag.
+  function bindPostDragTap() {
+    let start = null;
+    let dragEnd = -Infinity;
+    document.addEventListener('touchstart', e => {
+      const touch = e.touches[0];
+      const button = e.target.closest('#canvasToolbar button, #chainTools button, .mode-button, .part-button');
+      start = e.touches.length === 1 ? {
+        x: touch.clientX, y: touch.clientY, time: e.timeStamp,
+        canvas: e.target === els.courseCanvas, moved: false,
+        button: e.timeStamp - dragEnd < 600 ? button : null
+      } : null;
+      dragEnd = -Infinity;
+    }, { capture: true, passive: true });
+    function track(touch) {
+      if (start && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 10) start.moved = true;
+    }
+    document.addEventListener('touchmove', e => track(e.touches[0]), { capture: true, passive: true });
+    document.addEventListener('touchcancel', () => { start = null; }, true);
+    document.addEventListener('touchend', e => {
+      if (!start) return;
+      const touch = e.changedTouches[0];
+      track(touch);
+      const tap = start;
+      start = null;
+      if (tap.canvas && tap.moved) dragEnd = e.timeStamp;
+      if (!tap.button || tap.button.disabled || tap.moved || e.timeStamp - tap.time > 400
+          || !e.cancelable || e.defaultPrevented
+          || !tap.button.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
+      // Cancel the browser's delayed click before issuing exactly one activation.
+      e.preventDefault();
+      tap.button.click();
+    }, { capture: true, passive: false });
+  }
+
   function bindEvents() {
+    bindPostDragTap();
     window.addEventListener('resize', resizeCanvas);
     document.addEventListener('keydown', onKeyDown);
 
@@ -567,7 +607,15 @@
       if (state.pointer.down || state.wizard.active || state.subEditMode || state.layoutMove.active) return;
       const button = event.target.closest('button');
       if (!button || button.hidden) return;
-      if (button === els.selectChainBtn && state.mode === 'move') {
+      if (button === els.acceptBridgeBtn) {
+        if (!bridgePreview || bridgeKey !== bridgeStateKey() || !bridgeFits(bridgePreview)) {
+          bridgeKey = null;
+          updateUI();
+          render();
+          return;
+        }
+        commitBridge(bridgePreview);
+      } else if (button === els.selectChainBtn && state.mode === 'move') {
         setSelection(LAYOUT_GRAPH.connectedComponent(state.selectedIds, state.connections));
       } else if (button === els.closeChainBtn) {
         const edge = availableClosure();
@@ -1969,6 +2017,15 @@
     drawObstacles(ctx);
     if (state.start) drawStartLane(ctx, state.start, false, false, { connectedConnectorIds: connectedConnectorIdsForPart('start'), selected: isSelected('start') });
     drawPartsInLayerOrder(ctx, { selected: true });
+    if (bridgePreview && state.mode === 'place' && !state.layoutMove.active) {
+      for (const part of bridgePreview.parts) {
+        ctx.save();
+        ctx.translate(part.x, part.y);
+        ctx.rotate(part.rotation * Math.PI / 180);
+        drawPartSelectionEffect(ctx, part.type, '#007c66', 'rgba(0,190,145,.34)', true);
+        ctx.restore();
+      }
+    }
     drawMissingStartWarning(ctx);
     if (state.layoutMove.active) drawLayoutMoveOverlay(ctx);
     drawCursorAndGhost(ctx);
@@ -3506,21 +3563,79 @@
     return LAYOUT_GRAPH.closingEdge(getAllEndpoints().map(e => ({ ...e, directionDeg: e.heading })), state.connections, 'start');
   }
 
+  function bridgeStateKey() {
+    return JSON.stringify([state.start, state.parts, state.connections, state.activeConnection,
+      state.field, state.obstacles, state.roomCutouts, state.snapEnabled, state.mode]);
+  }
+
+  function bridgeFits(plan) {
+    if (!plan.parts.every(isPartInsideField) || courseObstacleWarnings(plan.parts).length
+        || courseCutoutWarnings(plan.parts).length) return false;
+    const parts = [...allLayoutParts(), ...plan.parts];
+    if (LAYOUT_GRAPH.validateEdges(parts, PARTS, plan.links).length) return false;
+    const previewIds = new Set(plan.parts.map(part => part.id));
+    // Do not exempt a whole neighbouring piece just because it shares an end.
+    return !LAYOUT_GRAPH.interferenceWarnings(parts, PARTS,
+      part => part.id === 'start' ? startBounds(part) : partBounds(part))
+      .some(warning => warning.partIds.some(id => previewIds.has(id)));
+  }
+
+  function commitBridge(plan) {
+    snapshot();
+    const ids = new Map(plan.parts.map(part => [part.id, makeId()]));
+    const first = nextZIndex();
+    plan.parts.forEach((part, i) => {
+      state.parts.push({ ...part, id: ids.get(part.id), zOrder: first + i, zIndex: first + i });
+    });
+    for (const link of plan.links) {
+      state.connections = LAYOUT_GRAPH.addEdge(state.connections, {
+        ...link, partAId: ids.get(link.partAId) ?? link.partAId,
+        partBId: ids.get(link.partBId) ?? link.partBId, createdOrder: state.connections.length + 1
+      });
+    }
+    state.placementCommitCount += plan.parts.length;
+    resetFastPathSession();
+    setActiveConnection(null);
+    clearSnapTargetChoice();
+    clearSelection(false);
+    state.mode = 'move';
+    recalculateBankStates();
+    persistLocal();
+    toast(`${plan.parts.length}枚で接続しました`);
+  }
+
   function updateChainTools(endpoints) {
     const bar = els.chainTools;
+    bridgePreview = null;
+    els.acceptBridgeBtn.hidden = true;
     bar.hidden = state.wizard.active || !!state.subEditMode || state.layoutMove.active
       || !['start', 'place', 'move'].includes(state.mode);
-    if (bar.hidden) return;
+    if (bar.hidden) { bridgeKey = null; return; }
     const usage = LAYOUT_GRAPH.connectorUsage(state.connections);
     const free = endpoints.filter(e => !usage.has(LAYOUT_GRAPH.endpointKey(e.sourceId, e.connectorId))).length;
     const move = state.mode === 'move';
     const close = state.mode !== 'start' && free === 2 && !!availableClosure();
-    const extend = !close && state.mode === 'place' && !!availableTail();
+    const tail = !close && state.mode === 'place' && availableTail();
+    const extend = !!tail;
+    if (tail && free >= 2 && state.parts.length) {
+      const key = bridgeStateKey();
+      if (bridgeKey !== key) {
+        bridgeKey = key;
+        cachedBridge = LAYOUT_GRAPH.suggestBridge(tail,
+          endpoints.map(e => ({ ...e, directionDeg: e.heading })), state.connections, PARTS, bridgeFits);
+      }
+      bridgePreview = cachedBridge;
+      if (bridgePreview) {
+        els.acceptBridgeBtn.hidden = false;
+        els.acceptBridgeBtn.textContent = `候補${bridgePreview.parts.length}枚を採用`;
+      }
+    }
     bar.querySelectorAll('[data-extend]').forEach(button => { button.hidden = !extend; });
     els.closeChainBtn.hidden = !close;
     els.selectChainBtn.hidden = !move || !state.selectedIds.length;
     els.chainInfo.textContent = state.mode === 'start' ? 'スタート位置を選択'
       : close ? '両端を接続できます'
+      : bridgePreview ? bridgePreview.parts.map(p => p.type === FAST_PATH.STRAIGHT ? '直線' : p.type === FAST_PATH.LEFT ? '左' : '右').join(' → ')
       : move ? `選択 ${state.selectedIds.length}枚 ／ 未接続 ${free}口`
       : extend ? `未接続 ${free}口 ／ 出口に追加` : `未接続 ${free}口`;
   }

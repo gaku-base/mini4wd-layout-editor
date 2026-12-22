@@ -198,6 +198,10 @@ kbd {
 }
 .chain-tools span { margin-right: auto; color: var(--muted); display: flex; align-items: center; min-height: 34px; }
 #closeChainBtn { order: -1; }
+#acceptBridgeBtn { color: #81f1d0; border-color: #409d88; background: #12382f; }
+@media (max-width: 540px) {
+  #acceptBridgeBtn:not([hidden]) + #chainInfo { display: none; }
+}
 .chain-tools button {
   padding: 5px 12px; min-height: 34px; font-weight: 700; cursor: pointer;
   background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
