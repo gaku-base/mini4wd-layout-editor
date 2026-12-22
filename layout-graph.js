@@ -215,6 +215,23 @@
     return bankCompatible(moving, target);
   }
 
+  // Only a single unbranched chain can be closed without choosing a target.
+  function closingEdge(connectors, edges, startId) {
+    const ids = new Set(connectors.map(c => c.partId));
+    if (!ids.has(startId) || edges.length !== ids.size - 1 || connectors.length !== ids.size * 2) return null;
+    const usage = connectorUsage(edges);
+    if (usage.size !== edges.length * 2) return null;
+    const free = connectors.filter(c => !usage.has(endpointKey(c.partId, c.connectorId)));
+    if (free.length !== 2) return null;
+    const [a, b] = free;
+    if (![a, b].every(c => [c.x, c.y, c.zMm, c.directionDeg, c.pitchDeg, c.bankAngleDeg].every(Number.isFinite))) return null;
+    if (!connectorCompatible(a, b) || Math.abs(a.zMm - b.zMm) > Z_EPSILON_MM
+        || !(Math.hypot(a.x - b.x, a.y - b.y) <= XY_EPSILON_CM)) return null;
+    if (connectedComponent([startId], edges).length !== ids.size) return null;
+    return { partAId: a.partId, connectorAId: a.connectorId, partBId: b.partId,
+      connectorBId: b.connectorId, createdOrder: edges.length + 1 };
+  }
+
   function connectorsInheritBank(definition) {
     const connectors = connectorsForDefinition(definition);
     return connectors.length > 0 && new Set(connectors.map(connector => connector.bankAngleDeg)).size === 1;
@@ -603,7 +620,7 @@
     LEVEL_HEIGHT_MM, COURSE_BODY_HEIGHT_MM, DEFAULT_CONNECTION_WIDTH_MM, SNAP_RADIUS_PX, XY_EPSILON_CM, ANGLE_EPSILON_DEG, Z_EPSILON_MM, OCCUPANCY_EPSILON_CM, OCCUPANCY_AREA_EPSILON_CM2,
     normalizeAngle, angleDistance, rotate, normalizeConnector, connectorsForDefinition, normalizePart,
     worldConnector, allWorldConnectors, endpointKey, normalizeEdge, edgeKey, dedupeEdges, addEdge,
-    removeEdgesForParts, connectorUsage, duplicateConnectorWarnings, connectedComponent,
+    removeEdgesForParts, connectorUsage, duplicateConnectorWarnings, connectedComponent, closingEdge,
     connectorCompatible, connectorsInheritBank, bankAdjustmentForDefinition, mirroredConnector, solveSnapPose, snapCandidates, snapTargetKey, nearestCandidateForEachTarget, choosePlacement, verticalEnvelope,
     boundsOverlap, verticalOverlap, polygonArea, polygonBounds, occupancyPolygon, polygonIntersectionArea, interferenceWarnings, validateEdges, seamOwner, seamsByOwner
   });

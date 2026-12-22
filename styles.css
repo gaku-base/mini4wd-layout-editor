@@ -191,6 +191,24 @@ kbd {
   background: #0e141c;
 }
 .mobile-parts-bar { display: none; }
+.chain-tools:not([hidden]) {
+  display: flex; align-items: center; gap: 6px; padding: 5px 10px;
+  background: var(--panel); border-bottom: 1px solid var(--line);
+  flex: none; overflow-x: auto; white-space: nowrap; font-size: 12px;
+}
+.chain-tools span { margin-right: auto; color: var(--muted); display: flex; align-items: center; min-height: 34px; }
+#closeChainBtn { order: -1; }
+.chain-tools button {
+  padding: 5px 12px; min-height: 34px; font-weight: 700; cursor: pointer;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px;
+}
+.chain-tools button:hover, .chain-tools button:focus-visible { border-color: var(--primary); }
+.chain-tools button:active, #closeChainBtn { background: var(--primary); color: #15120a; }
+@media (pointer: coarse) { .chain-tools :is(button, span) { min-height: 44px; } }
+@media (max-width: 540px) {
+  .chain-tools:not([hidden]) { gap: 4px; padding: 4px; font-size: 11px; }
+  .chain-tools button { padding: 4px 7px; }
+}
 .mobile-parts-heading { align-items: baseline; display: flex; gap: 8px; padding: 8px 10px 6px; }
 .mobile-parts-heading strong { font-size: 12px; }
 .mobile-parts-heading span { color: var(--muted); font-size: 10px; }

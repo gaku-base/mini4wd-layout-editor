@@ -296,6 +296,7 @@
 
   function cacheElements() {
     const ids = [
+      'chainTools','chainInfo','selectChainBtn','closeChainBtn',
       'courseCanvas','canvasWrap','canvasLabelEditor','setupDialog','setupForm','fieldWidthInput','fieldHeightInput','gridInput',
       'newBtn','saveBtn','loadInput','exportBtn','cancelSetupBtn','instruction','toast','partsList','mobilePartsList','partsSummary',
       'savedSpaceLibraryPanel','savedSpaceCards','savedSpaceEmpty','createNewSpaceBtn','cancelSavedSpaceLibraryBtn',
@@ -562,6 +563,36 @@
     els.colorSelectionBtn.addEventListener('click', () => cyclePartsColor(state.selectedIds));
     els.convertStartBtn?.addEventListener('click', () => convertStraightToStart(state.selectedIds[0]));
     els.cornerDirectionToggleBtn?.addEventListener('click', toggleCornerVariant);
+    els.chainTools.addEventListener('click', event => {
+      if (state.pointer.down || state.wizard.active || state.subEditMode || state.layoutMove.active) return;
+      const button = event.target.closest('button');
+      if (!button || button.hidden) return;
+      if (button === els.selectChainBtn && state.mode === 'move') {
+        setSelection(LAYOUT_GRAPH.connectedComponent(state.selectedIds, state.connections));
+      } else if (button === els.closeChainBtn) {
+        const edge = availableClosure();
+        if (!edge) return;
+        snapshot();
+        state.connections = LAYOUT_GRAPH.addEdge(state.connections, edge);
+        resetFastPathSession();
+        setActiveConnection(null);
+        state.mode = 'move';
+        clearSelection(false);
+        recalculateBankStates();
+        persistLocal();
+        toast('両端を接続しました');
+      } else if (state.mode === 'place' && button.dataset.extend) {
+        const anchor = availableTail();
+        if (!anchor) return;
+        const type = { left: FAST_PATH.LEFT, straight: FAST_PATH.STRAIGHT, right: FAST_PATH.RIGHT }[button.dataset.extend];
+        const proposal = buildAnchoredFastPathProposal({ anchor, type });
+        if (!proposal?.valid) return toast('この出口には接続できません');
+        placePartAtCursor(proposal, { source: 'chain-tools', physicalPointerPosition: worldToScreen(anchor.x, anchor.y) });
+      }
+      updateUI();
+      render();
+      els.courseCanvas.focus();
+    });
     document.addEventListener('click', e => {
       const target = e.target instanceof Element
         ? e.target.closest('#snapToggleBtn,[data-action="toggle-snap"]')
@@ -3242,6 +3273,9 @@
       c.fillStyle = '#178b68';
       c.beginPath(); c.moveTo(START_DEF.w / 2 - 2, 0); c.lineTo(START_DEF.w / 2 - 7, -3.5); c.lineTo(START_DEF.w / 2 - 7, 3.5); c.closePath(); c.fill();
     }
+    if (options.selected && !exportMode && !ghost) {
+      drawPartSelectionEffect(c, 'start', '#46bfff', 'rgba(70,191,255,.10)', true);
+    }
     c.restore();
     drawPartConnectionFaces(c, { ...start, id: 'start', type: 'start' }, { ...options, exportMode });
   }
@@ -3456,6 +3490,39 @@
 
   function getOpenConnections() {
     return getAllEndpoints();
+  }
+
+  function availableTail() {
+    const a = state.activeConnection;
+    if (!a || !state.snapEnabled) return null;
+    const part = findLayoutPartById(a.sourceId);
+    if (!part || connectedConnectorIdsForPart(a.sourceId).includes(a.connectorId)) return null;
+    const ends = a.sourceId === 'start' ? startEndpoints(part) : partEndpoints(part);
+    return ends.find(e => e.connectorId === a.connectorId);
+  }
+
+  function availableClosure() {
+    if (!state.start || state.layoutWarnings.some(w => ['disconnected-edge', 'height-mismatch', 'missing-connector'].includes(w.type))) return null;
+    return LAYOUT_GRAPH.closingEdge(getAllEndpoints().map(e => ({ ...e, directionDeg: e.heading })), state.connections, 'start');
+  }
+
+  function updateChainTools(endpoints) {
+    const bar = els.chainTools;
+    bar.hidden = state.wizard.active || !!state.subEditMode || state.layoutMove.active
+      || !['start', 'place', 'move'].includes(state.mode);
+    if (bar.hidden) return;
+    const usage = LAYOUT_GRAPH.connectorUsage(state.connections);
+    const free = endpoints.filter(e => !usage.has(LAYOUT_GRAPH.endpointKey(e.sourceId, e.connectorId))).length;
+    const move = state.mode === 'move';
+    const close = state.mode !== 'start' && free === 2 && !!availableClosure();
+    const extend = !close && state.mode === 'place' && !!availableTail();
+    bar.querySelectorAll('[data-extend]').forEach(button => { button.hidden = !extend; });
+    els.closeChainBtn.hidden = !close;
+    els.selectChainBtn.hidden = !move || !state.selectedIds.length;
+    els.chainInfo.textContent = state.mode === 'start' ? 'スタート位置を選択'
+      : close ? '両端を接続できます'
+      : move ? `選択 ${state.selectedIds.length}枚 ／ 未接続 ${free}口`
+      : extend ? `未接続 ${free}口 ／ 出口に追加` : `未接続 ${free}口`;
   }
 
   function groupMoveSnapProposal(movingParts, movingIds) {
@@ -3813,8 +3880,10 @@
     }
     const opens = getOpenConnections();
     const tail = state.parts[state.parts.length - 1];
+    const usage = LAYOUT_GRAPH.connectorUsage(state.connections);
     const preferred = tail
-      ? opens.find(ep => ep.sourceId === tail.id)
+      ? opens.find(ep => ep.sourceId === tail.id && !usage.has(LAYOUT_GRAPH.endpointKey(ep.sourceId, ep.connectorId)))
+        || opens.find(ep => ep.sourceId === tail.id)
       : opens.find(ep => ep.sourceId === 'start' && ep.connectorRole === 'exit');
     setActiveConnection(preferred || opens[0] || null);
   }
@@ -6565,6 +6634,7 @@
     }
 
     recalculateLayoutWarnings();
+    updateChainTools(openConnections);
     if (els.statusWarnings) els.statusWarnings.textContent = String(state.layoutWarnings.length);
     if (els.layoutWarningSummary) {
       const counts = state.layoutWarnings.reduce((result, warning) => { result[warning.type] = (result[warning.type] || 0) + 1; return result; }, {});

@@ -5,6 +5,33 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const G = require('./layout-graph.js');
 
+test('closing a single chain proposes only the two unused ends, without committing', () => {
+  const ends = G.allWorldConnectors([{id:'start',type:'straight'}, {id:'tail',type:'straight'}], {straight:flat()});
+  const link = {partAId:'start',connectorAId:'b',partBId:'tail',connectorBId:'a'};
+  const edges = [link];
+  const last = ends[3];
+  last.x = ends[0].x;
+  const close = () => G.closingEdge(ends, edges, 'start');
+  const edge = close();
+  assert.equal(edge.connectorAId, 'a');
+  assert.equal(edge.connectorBId, 'b');
+  assert.deepEqual(edges, [link]);
+  assert.equal(G.closingEdge(ends, [...edges, edge], 'start'), null);
+  for (const change of [{zMm:115}, {zMm:null}, {directionDeg:45}, {bankAngleDeg:20},
+    {pitchDeg:5}, {laneCount:2}, {x:last.x + G.XY_EPSILON_CM + 1}]) {
+    ends[3] = {...last, ...change};
+    assert.equal(close(), null);
+  }
+});
+
+test('a disconnected cycle cannot be included in a closure', () => {
+  const ends = G.allWorldConnectors(['start','tail','c','d'].map(id => ({id,type:'straight'})), {straight:flat()});
+  ends[3].x = ends[0].x;
+  const links = [['start','tail'],['c','d'],['d','c']].map(([partAId,partBId]) =>
+    ({partAId,partBId,connectorAId:'b',connectorBId:'a'}));
+  assert.equal(G.closingEdge(ends, links, 'start'), null);
+});
+
 const flat = (width = 54) => ({ w: width, geometry: { width, connectors: [
   { id: 'a', label: 'A', x: -width / 2, y: 0, localZMm: 0, heading: 180, pitchDeg: 0, bankAngleDeg: 0, shape: 'jcjc-3lane', laneCount: 3 },
   { id: 'b', label: 'B', x: width / 2, y: 0, localZMm: 0, heading: 0, pitchDeg: 0, bankAngleDeg: 0, shape: 'jcjc-3lane', laneCount: 3 }

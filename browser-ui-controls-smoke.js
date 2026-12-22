@@ -45,6 +45,67 @@ async function checkTablet(browser) {
   await page.close();
 }
 
+async function checkLoop(browser, device, turn) {
+  const page = await browser.newPage(device);
+  page.setDefaultTimeout(TIMEOUT);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, '__mini4wdCourseDebug', { configurable: false, writable: true });
+    window.__COURSE_ENABLE_DEBUG__ = true;
+  });
+  const hit = selector => device.hasTouch ? page.tap(selector) : page.click(selector);
+  const runtime = () => page.evaluate(() => window.__mini4wdCourseDebug.getRuntimeState());
+  await page.goto(BASE_URL, {waitUntil:'networkidle'});
+  await hit('#wizardNextLayoutBtn');
+  await hit('#skipSpaceSaveBtn');
+  await hit('#courseCanvas');
+  for (const part of [turn,turn,turn,turn,'straight',turn,turn,turn,turn]) {
+    assert.equal(await page.isVisible('#closeChainBtn'), false);
+    await hit('[data-extend=' + part + ']');
+  }
+  assert.equal((await runtime()).connections.length, 9);
+  await hit('#closeChainBtn');
+  assert.equal((await runtime()).connections.length, 10);
+  assert.equal((await runtime()).layoutWarnings.length, 0);
+  await hit('#undoBtn');
+  assert.equal((await runtime()).connections.length, 9);
+  await hit('#redoBtn');
+  assert.equal((await runtime()).connections.length, 10);
+  if ((await runtime()).mode !== 'move') await hit('[data-mode=move]');
+  const start = await page.evaluate(() => window.__mini4wdCourseDebug.getState().start);
+  const view = (await runtime()).view;
+  const box = await page.locator('#courseCanvas').boundingBox();
+  const x = Math.round(box.x + view.offsetX + start.x * view.scale);
+  const y = Math.round(box.y + view.offsetY + start.y * view.scale);
+  if (device.hasTouch) await page.touchscreen.tap(x,y);
+  else await page.mouse.click(x,y);
+  await hit('#selectChainBtn');
+  assert.equal((await runtime()).selectedIds.length, 10);
+  if (device.hasTouch) {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    // Model a drag and hold: Chromium can suppress the next click after a fling.
+    for (let step = 1; step <= 6; step++) {
+      await page.waitForTimeout(40);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 10 * step, y }] });
+    }
+    await page.waitForTimeout(180);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } else {
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+60,y,{steps:5});
+    await page.mouse.up();
+  }
+  const moved = await page.evaluate(() => window.__mini4wdCourseDebug.getState().start);
+  assert.ok(moved.x > start.x);
+  assert.equal((await runtime()).connections.length, 10);
+  assert.equal((await runtime()).layoutWarnings.length, 0);
+  await hit('#undoBtn');
+  assert.equal((await runtime()).connections.length, 10);
+  assert.equal(await page.evaluate(() => window.__mini4wdCourseDebug.getState().start.x), start.x);
+  await page.close();
+}
+
 async function main() {
   if (!CHROME_BIN) throw new Error('CHROME_BIN is required for browser smoke tests');
   fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
@@ -166,6 +227,8 @@ async function main() {
     console.log('✓ general editor remains usable without page overflow at 390×844');
 
     await checkTablet(browser);
+    await checkLoop(browser, devices['iPad Mini'], 'left');
+    await checkLoop(browser, { viewport: { width: 1440, height: 900 } }, 'right');
     assert.deepEqual(pageErrors, []);
     assert.deepEqual(consoleErrors, []);
     console.log('Browser UI controls cleanup smoke test passed.');

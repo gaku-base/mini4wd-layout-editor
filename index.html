@@ -153,6 +153,14 @@
               <button id="skipSpaceSaveBtn" class="button ghost" type="button">保存せずStart配置へ</button>
             </div>
           </div>
+        <div id="chainTools" class="chain-tools" role="group" aria-label="コース編集" hidden>
+          <span id="chainInfo"></span>
+          <button type="button" data-extend="left">↶ 左45°</button>
+          <button type="button" data-extend="straight">↑ 直線</button>
+          <button type="button" data-extend="right">↷ 右45°</button>
+          <button type="button" id="closeChainBtn" hidden>両端を接続</button>
+          <button type="button" id="selectChainBtn" hidden>連結部分を選択</button>
+        </div>
         <div id="canvasWrap" class="canvas-wrap">
           <input id="canvasLabelEditor" class="canvas-label-editor" type="text" hidden autocomplete="off" />
           <div id="initialSetupStepBar" class="initial-setup-step-bar" hidden>
